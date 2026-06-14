@@ -1,0 +1,984 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CGHW5 — Extended Ray Tracer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:ital,wght@0,400;0,500;1,400&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:        #06060a;
+    --surface:   #0e0e16;
+    --card:      #13131e;
+    --border:    #1e1e30;
+    --accent:    #5b8dee;
+    --accent2:   #a78bfa;
+    --gold:      #f0c060;
+    --teal:      #38bdf8;
+    --text:      #e8e8f0;
+    --muted:     #7070a0;
+    --code-bg:   #0a0a14;
+    --glow:      rgba(91,141,238,.18);
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'DM Mono', monospace;
+    font-size: 15px;
+    line-height: 1.75;
+    overflow-x: hidden;
+  }
+
+  /* ── NOISE OVERLAY ────────────────────────────────────────────── */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.04'/%3E%3C/svg%3E");
+    pointer-events: none; z-index: 9999; opacity: .5;
+  }
+
+  /* ── GRID BACKGROUND ─────────────────────────────────────────── */
+  .grid-bg {
+    position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background-image:
+      linear-gradient(var(--border) 1px, transparent 1px),
+      linear-gradient(90deg, var(--border) 1px, transparent 1px);
+    background-size: 60px 60px;
+    mask-image: radial-gradient(ellipse 80% 80% at 50% 0%, black 0%, transparent 70%);
+    opacity: .4;
+  }
+
+  /* ── NAV ─────────────────────────────────────────────────────── */
+  nav {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 3rem;
+    height: 64px;
+    background: rgba(6,6,10,.85);
+    backdrop-filter: blur(20px);
+    border-bottom: 1px solid var(--border);
+  }
+  .nav-logo {
+    font-family: 'Syne', sans-serif;
+    font-weight: 800;
+    font-size: 1rem;
+    letter-spacing: .1em;
+    color: var(--accent);
+    text-transform: uppercase;
+  }
+  .nav-links { display: flex; gap: 2rem; }
+  .nav-links a {
+    text-decoration: none;
+    color: var(--muted);
+    font-size: .75rem;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    transition: color .2s;
+  }
+  .nav-links a:hover { color: var(--text); }
+
+  /* ── LAYOUT ──────────────────────────────────────────────────── */
+  main {
+    position: relative; z-index: 1;
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 2rem 6rem;
+  }
+
+  section { padding-top: 5rem; }
+
+  /* ── HERO ────────────────────────────────────────────────────── */
+  .hero {
+    min-height: 100vh;
+    display: flex; flex-direction: column;
+    justify-content: center;
+    padding-top: 10rem;
+    padding-bottom: 4rem;
+    position: relative;
+  }
+  .hero-label {
+    font-size: .7rem;
+    letter-spacing: .25em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 1.5rem;
+    opacity: 0;
+    animation: fadeUp .6s .2s forwards;
+  }
+  .hero h1 {
+    font-family: 'Syne', sans-serif;
+    font-size: clamp(3rem, 8vw, 6.5rem);
+    font-weight: 800;
+    line-height: 1.0;
+    letter-spacing: -.02em;
+    opacity: 0;
+    animation: fadeUp .7s .35s forwards;
+  }
+  .hero h1 em {
+    font-style: italic;
+    font-family: 'Instrument Serif', serif;
+    color: var(--accent2);
+  }
+  .hero-sub {
+    margin-top: 2rem;
+    max-width: 580px;
+    color: var(--muted);
+    font-size: .9rem;
+    line-height: 1.8;
+    opacity: 0;
+    animation: fadeUp .7s .5s forwards;
+  }
+  .hero-tags {
+    display: flex; flex-wrap: wrap; gap: .6rem;
+    margin-top: 2.5rem;
+    opacity: 0;
+    animation: fadeUp .7s .65s forwards;
+  }
+  .tag {
+    font-size: .7rem;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    padding: .3rem .9rem;
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    color: var(--muted);
+    background: var(--card);
+  }
+  .tag.lit { border-color: var(--accent); color: var(--accent); background: rgba(91,141,238,.08); }
+
+  .hero-glow {
+    position: absolute;
+    width: 700px; height: 700px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(91,141,238,.12) 0%, transparent 70%);
+    top: 10%; right: -200px;
+    pointer-events: none;
+  }
+
+  /* ── SECTION HEADER ──────────────────────────────────────────── */
+  .sec-header {
+    display: flex; align-items: baseline; gap: 1rem;
+    margin-bottom: 3rem;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 1.2rem;
+  }
+  .sec-number {
+    font-size: .65rem;
+    letter-spacing: .2em;
+    text-transform: uppercase;
+    color: var(--accent);
+    flex-shrink: 0;
+  }
+  .sec-title {
+    font-family: 'Syne', sans-serif;
+    font-size: 1.7rem;
+    font-weight: 700;
+    letter-spacing: -.02em;
+  }
+
+  /* ── SCENE OVERVIEW ──────────────────────────────────────────── */
+  .scene-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1.5px;
+    background: var(--border);
+    border: 1px solid var(--border);
+    margin-bottom: 3rem;
+  }
+  .scene-grid-cell {
+    background: var(--card);
+    padding: 2.5rem;
+  }
+  .scene-grid-cell.wide { grid-column: 1 / -1; }
+  .scene-grid-cell h3 {
+    font-family: 'Syne', sans-serif;
+    font-size: .75rem;
+    font-weight: 600;
+    letter-spacing: .15em;
+    text-transform: uppercase;
+    color: var(--accent2);
+    margin-bottom: 1rem;
+  }
+  .scene-grid-cell p { color: var(--muted); font-size: .875rem; line-height: 1.85; }
+  .scene-grid-cell p + p { margin-top: .8rem; }
+
+  .render-placeholder {
+    grid-column: 1 / -1;
+    background: var(--code-bg);
+    border: 1px dashed var(--border);
+    min-height: 320px;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    gap: .8rem;
+    color: var(--muted);
+    font-size: .75rem;
+    letter-spacing: .1em;
+  }
+  .render-placeholder svg { opacity: .3; }
+  .render-placeholder strong { color: var(--accent); font-size: .85rem; }
+
+  /* ── FEATURES ────────────────────────────────────────────────── */
+  .features-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1px;
+    background: var(--border);
+    border: 1px solid var(--border);
+  }
+  .feature-card {
+    background: var(--card);
+    padding: 2rem;
+    position: relative;
+    transition: background .25s;
+  }
+  .feature-card:hover { background: #17172a; }
+  .feature-card::before {
+    content: '';
+    position: absolute; top: 0; left: 0; right: 0; height: 2px;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    opacity: 0;
+    transition: opacity .25s;
+  }
+  .feature-card:hover::before { opacity: 1; }
+  .feature-icon {
+    font-size: 1.5rem;
+    margin-bottom: 1rem;
+    display: block;
+  }
+  .feature-card h3 {
+    font-family: 'Syne', sans-serif;
+    font-size: .95rem;
+    font-weight: 700;
+    margin-bottom: .6rem;
+    color: var(--text);
+  }
+  .feature-card p { color: var(--muted); font-size: .8rem; line-height: 1.75; }
+  .feature-list {
+    list-style: none;
+    margin-top: .8rem;
+  }
+  .feature-list li {
+    font-size: .78rem;
+    color: var(--muted);
+    padding: .25rem 0;
+    padding-left: 1.1rem;
+    position: relative;
+  }
+  .feature-list li::before {
+    content: '→';
+    position: absolute; left: 0;
+    color: var(--accent);
+    font-size: .7rem;
+  }
+  .badge {
+    display: inline-block;
+    font-size: .6rem;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    padding: .15rem .5rem;
+    border-radius: 2px;
+    margin-left: .4rem;
+    vertical-align: middle;
+  }
+  .badge-new { background: rgba(91,141,238,.15); color: var(--accent); border: 1px solid rgba(91,141,238,.3); }
+  .badge-hw5 { background: rgba(167,139,250,.12); color: var(--accent2); border: 1px solid rgba(167,139,250,.3); }
+
+  /* ── TABLE ───────────────────────────────────────────────────── */
+  .table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: 0;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: .82rem;
+  }
+  thead tr {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+  thead th {
+    padding: 1rem 1.5rem;
+    text-align: left;
+    font-family: 'Syne', sans-serif;
+    font-size: .7rem;
+    font-weight: 600;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  tbody tr {
+    border-bottom: 1px solid var(--border);
+    transition: background .2s;
+  }
+  tbody tr:hover { background: var(--card); }
+  tbody tr:last-child { border-bottom: none; }
+  td {
+    padding: .9rem 1.5rem;
+    color: var(--text);
+    vertical-align: top;
+  }
+  .td-fast { color: #4ade80; font-weight: 500; }
+  .td-slow { color: #f87171; font-weight: 500; }
+  .td-note { color: var(--muted); font-size: .78rem; }
+
+  .accel-note {
+    margin-top: 1.5rem;
+    padding: 1.2rem 1.5rem;
+    background: rgba(91,141,238,.07);
+    border-left: 3px solid var(--accent);
+    font-size: .82rem;
+    color: var(--muted);
+  }
+  .accel-note strong { color: var(--text); }
+
+  /* render comparison */
+  .render-pair {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1px;
+    background: var(--border);
+    border: 1px solid var(--border);
+    margin-top: 2rem;
+  }
+  .render-pair-cell {
+    background: var(--code-bg);
+    padding: 1rem;
+    display: flex; flex-direction: column; align-items: center;
+    min-height: 200px; justify-content: center; gap: .5rem;
+  }
+  .render-pair-cell span {
+    font-size: .7rem; letter-spacing: .1em; text-transform: uppercase; color: var(--muted);
+  }
+  .render-pair-cell strong { font-size: .8rem; }
+
+  /* ── BUILD DETAILS ───────────────────────────────────────────── */
+  .build-list { display: flex; flex-direction: column; gap: 1px; }
+  .build-item {
+    display: grid;
+    grid-template-columns: 2fr 3fr auto;
+    align-items: start;
+    gap: 1.5rem;
+    background: var(--card);
+    padding: 1.5rem 2rem;
+    border: 1px solid var(--border);
+    margin-bottom: 1px;
+    transition: border-color .2s;
+  }
+  .build-item:hover { border-color: var(--accent); }
+  .build-file {
+    font-family: 'DM Mono', monospace;
+    font-size: .8rem;
+    color: var(--gold);
+    word-break: break-all;
+  }
+  .build-desc { font-size: .82rem; color: var(--muted); line-height: 1.7; }
+  .build-img-label {
+    font-size: .68rem;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    color: var(--accent2);
+    white-space: nowrap;
+    padding-top: .2rem;
+  }
+
+  /* ── TEAM ────────────────────────────────────────────────────── */
+  .team-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1px;
+    background: var(--border);
+    border: 1px solid var(--border);
+  }
+  .team-card {
+    background: var(--card);
+    padding: 2.5rem;
+    position: relative;
+    overflow: hidden;
+  }
+  .team-card::after {
+    content: '';
+    position: absolute;
+    bottom: 0; right: 0;
+    width: 120px; height: 120px;
+    background: radial-gradient(circle at bottom right, var(--glow), transparent 70%);
+    pointer-events: none;
+  }
+  .team-name {
+    font-family: 'Syne', sans-serif;
+    font-size: 1.2rem;
+    font-weight: 700;
+    margin-bottom: .25rem;
+  }
+  .team-role {
+    font-size: .7rem;
+    letter-spacing: .15em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 1.5rem;
+  }
+  .contrib-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: .5rem;
+  }
+  .contrib-list li {
+    font-size: .82rem;
+    color: var(--muted);
+    padding-left: 1.2rem;
+    position: relative;
+    line-height: 1.6;
+  }
+  .contrib-list li::before {
+    content: '◆';
+    position: absolute; left: 0;
+    font-size: .45rem;
+    color: var(--accent2);
+    top: .45rem;
+  }
+
+  /* ── REFERENCES ──────────────────────────────────────────────── */
+  .ref-list {
+    display: flex; flex-direction: column; gap: .6rem;
+    counter-reset: ref;
+  }
+  .ref-item {
+    display: flex; gap: 1.2rem;
+    padding: 1rem 1.5rem;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-left: 3px solid transparent;
+    font-size: .82rem;
+    color: var(--muted);
+    line-height: 1.6;
+    transition: border-left-color .2s;
+    counter-increment: ref;
+  }
+  .ref-item:hover { border-left-color: var(--accent); }
+  .ref-item::before {
+    content: counter(ref, decimal-leading-zero);
+    font-size: .7rem;
+    color: var(--accent);
+    font-weight: 500;
+    flex-shrink: 0;
+    padding-top: .05rem;
+    letter-spacing: .05em;
+  }
+  .ref-item a { color: var(--teal); text-decoration: none; }
+  .ref-item a:hover { text-decoration: underline; }
+
+  /* ── FOOTER ──────────────────────────────────────────────────── */
+  footer {
+    margin-top: 6rem;
+    padding: 2rem 0;
+    border-top: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: .72rem;
+    color: var(--muted);
+    letter-spacing: .08em;
+  }
+
+  /* ── CODE INLINE ─────────────────────────────────────────────── */
+  code {
+    font-family: 'DM Mono', monospace;
+    font-size: .82em;
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    padding: .1em .45em;
+    border-radius: 2px;
+    color: var(--gold);
+  }
+
+  /* ── DIVIDER ─────────────────────────────────────────────────── */
+  .divider {
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--border), transparent);
+    margin: 1rem 0;
+  }
+
+  /* ── ANIMATIONS ──────────────────────────────────────────────── */
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(20px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  .reveal {
+    opacity: 0;
+    transform: translateY(24px);
+    transition: opacity .6s ease, transform .6s ease;
+  }
+  .reveal.visible {
+    opacity: 1;
+    transform: none;
+  }
+
+  /* ── SCROLLBAR ───────────────────────────────────────────────── */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+
+  /* ── RESPONSIVE ──────────────────────────────────────────────── */
+  @media (max-width: 768px) {
+    nav { padding: 0 1.5rem; }
+    .nav-links { display: none; }
+    main { padding: 0 1.25rem 4rem; }
+    .features-grid { grid-template-columns: 1fr; }
+    .team-grid { grid-template-columns: 1fr; }
+    .scene-grid { grid-template-columns: 1fr; }
+    .render-pair { grid-template-columns: 1fr; }
+    .build-item { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 1024px) and (min-width: 769px) {
+    .team-grid { grid-template-columns: 1fr 1fr; }
+    .features-grid { grid-template-columns: 1fr 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<div class="grid-bg"></div>
+
+<nav>
+  <div class="nav-logo">CG HW5</div>
+  <div class="nav-links">
+    <a href="#overview">Overview</a>
+    <a href="#features">Features</a>
+    <a href="#acceleration">Acceleration</a>
+    <a href="#team">Team</a>
+    <a href="#references">References</a>
+  </div>
+</nav>
+
+<main>
+
+  <!-- ── HERO ───────────────────────────────────────────────────── -->
+  <section class="hero" id="top">
+    <div class="hero-glow"></div>
+    <p class="hero-label">CGHW5 &nbsp;·&nbsp; Extended Ray Tracer &nbsp;·&nbsp; Spring 2026</p>
+    <h1>Ray Tracing<br><em>Shinjuku</em><br>at Night</h1>
+    <p class="hero-sub">
+      A physically-based ray tracer rendering a neon-lit cyberpunk city scene featuring
+      Satoru Gojo from Jujutsu Kaisen — built with BVH acceleration, BRDF shading,
+      jittered anti-aliasing, and shadow ray casting over one million primitives.
+    </p>
+    <div class="hero-tags">
+      <span class="tag lit">1M+ Primitives</span>
+      <span class="tag lit">BVH Acceleration</span>
+      <span class="tag lit">Jittered Sampler</span>
+      <span class="tag">C++17</span>
+      <span class="tag">GLB / glTF</span>
+      <span class="tag">Shadow Rays</span>
+      <span class="tag">BRDF Materials</span>
+    </div>
+  </section>
+
+  <!-- ── SCENE OVERVIEW ─────────────────────────────────────────── -->
+  <section id="overview">
+    <div class="sec-header reveal">
+      <span class="sec-number">01 /</span>
+      <h2 class="sec-title">Scene Overview</h2>
+    </div>
+
+    <div class="scene-grid reveal">
+      <div style="grid-column: 1/-1; background: var(--code-bg); border: 1px solid var(--border); line-height: 0;">
+        <img src="HighresJitter6BVH.png" alt="Final render — Shinjuku at Night" style="width:100%; height:auto; display:block;">
+      </div>
+
+      <div class="scene-grid-cell">
+        <h3>Concept &amp; Inspiration</h3>
+        <p>
+          The scene depicts Satoru Gojo standing in a rain-slicked Shinjuku alley at night —
+          an homage to the <em>Shinjuku battle arc</em> from Jujutsu Kaisen, translated into
+          a ray-traced environment.
+        </p>
+        <p>
+          The idea was to push beyond simple sphere scenes and build something with
+          cinematic atmosphere: a narrow street flanked by towering glass buildings,
+          neon window grids, scattered glass shards on the asphalt, and a cool blue
+          moon hanging directly down the vanishing point.
+        </p>
+      </div>
+
+      <div class="scene-grid-cell">
+        <h3>Scene Construction</h3>
+        <p>
+          The 3D model of Gojo was sourced as a <code>.glb</code> file and loaded
+          entirely in C++ — no external glTF libraries. A custom JSON parser reads
+          the embedded mesh data and applies linear-blend skinning so the model
+          renders in its showcase pose.
+        </p>
+        <p>
+          The city environment is procedurally generated in <code>buildSatoru.cpp</code>:
+          six glass skyscrapers per side, window grids of 30 × 8 panes (40% reflective,
+          60% emissive), 85,000 tech-debris boxes, 30,000 glass-shard triangles,
+          400 star spheres, and a large emissive moon sphere.
+        </p>
+      </div>
+
+      <div class="scene-grid-cell wide">
+        <h3>Techniques Used</h3>
+        <p>
+          Materials span the full BRDF hierarchy: <strong>Matte</strong> (asphalt, concrete, sidewalks),
+          <strong>Phong</strong> (chrome streetlight poles, building frames), <strong>Reflective</strong>
+          (glass window panes, glass shards), and <strong>TexturedMatte</strong> (the Gojo model with
+          PBR base-color textures + emissive maps). Lighting uses three directional lights
+          (moonlight key, soft front fill, ambient sky fill) plus per-streetlight
+          <code>PointLight</code> instances. Shadow rays are cast for every light source
+          through the <code>KeyShadow</code> tracer. Anti-aliasing uses a
+          <code>Jittered(n=6)</code> sampler for 36 samples per pixel at 1920×1080.
+          The entire scene is accelerated with a BVH (median-split, longest axis).
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── IMPLEMENTATION FEATURES ────────────────────────────────── -->
+  <section id="features">
+    <div class="sec-header reveal">
+      <span class="sec-number">02 /</span>
+      <h2 class="sec-title">Implementation Features</h2>
+    </div>
+
+    <div class="features-grid reveal">
+
+      <div class="feature-card">
+        <span class="feature-icon">🔬</span>
+        <h3>BRDF System</h3>
+        <p>Three physical reflectance models, all extending the abstract <code>BRDF</code> base:</p>
+        <ul class="feature-list">
+          <li><strong>Lambertian</strong> — perfect diffuse, <code>kd·cd/π</code></li>
+          <li><strong>GlossySpecular</strong> — Blinn-Phong, <code>ks·(n·h)^exp</code></li>
+          <li><strong>PerfectSpecular</strong> — mirror reflection via <code>wi = 2(n·wo)n−wo</code></li>
+        </ul>
+      </div>
+
+      <div class="feature-card">
+        <span class="feature-icon">🎨</span>
+        <h3>Material Hierarchy</h3>
+        <p>Four material classes compose the BRDFs into complete shading models:</p>
+        <ul class="feature-list">
+          <li><strong>Matte</strong> — Lambertian only</li>
+          <li><strong>Phong</strong> — Lambertian + Glossy</li>
+          <li><strong>Reflective</strong> — Phong + Perfect (recursive, depth 5)</li>
+          <li><strong>TexturedMatte</strong> — diffuse + emissive texture maps</li>
+        </ul>
+      </div>
+
+      <div class="feature-card">
+        <span class="feature-icon">💡</span>
+        <h3>Light Sources</h3>
+        <p>Two concrete light types with full shadow support:</p>
+        <ul class="feature-list">
+          <li><strong>PointLight</strong> — omnidirectional, position + color + intensity</li>
+          <li><strong>DirectionalLight</strong> — parallel rays (sun/moon), infinite distance</li>
+          <li>Both implement <code>in_shadow()</code> via shadow rays</li>
+          <li>Multiple lights iterated during shading</li>
+        </ul>
+      </div>
+
+      <div class="feature-card">
+        <span class="feature-icon">🌑</span>
+        <h3>Shadow Rays</h3>
+        <p>Hard shadows for all light sources via <code>Ray.cpp</code>:</p>
+        <ul class="feature-list">
+          <li>Shadow origin offset by <code>normal × 0.001</code> (no self-intersection)</li>
+          <li>BVH fast path — single tree traversal per shadow query</li>
+          <li>Distance-capped for point lights; unbounded for directional</li>
+          <li><strong>ShadowTracer</strong>: per-light ambient-preserving scale</li>
+          <li><strong>KeyShadow</strong>: key-light shadow for 1M+ scenes</li>
+        </ul>
+      </div>
+
+      <div class="feature-card">
+        <span class="feature-icon">🔲</span>
+        <h3>Jittered Sampler</h3>
+        <p>Stratified anti-aliasing sampler, additional to <code>Simple</code>:</p>
+        <ul class="feature-list">
+          <li>Pixel divided into n×n sub-cell grid</li>
+          <li>One ray per cell at random sub-cell position</li>
+          <li>Each ray weighted <code>1/(n²)</code> for correct accumulation</li>
+          <li>Used at <code>n=6</code> → 36 samples/pixel in final render</li>
+        </ul>
+      </div>
+
+      <div class="feature-card">
+        <span class="feature-icon">⚡</span>
+        <h3>BVH Acceleration</h3>
+        <p>Binary Bounding Volume Hierarchy for sub-linear ray traversal:</p>
+        <ul class="feature-list">
+          <li>Median-split along longest AABB axis</li>
+          <li>Leaf nodes hold ≤ 4 objects (direct test)</li>
+          <li>Skips entire subtrees on AABB miss</li>
+          <li>Shared by both primary and shadow rays</li>
+          <li>Toggled via <code>-DUSE_ACCEL=0</code></li>
+        </ul>
+      </div>
+
+      <div class="feature-card">
+        <span class="feature-icon">🌆</span>
+        <h3>glTF / GLB Loader <span class="badge badge-new">New</span></h3>
+        <p>Pure-C++ 3D asset pipeline — no external libs:</p>
+        <ul class="feature-list">
+          <li>Custom minimal JSON parser</li>
+          <li>GLB binary chunk parsing (JSON + BIN)</li>
+          <li>Linear-blend skinning (LBS) for pose</li>
+          <li>PBR base-color &amp; emissive texture extraction</li>
+          <li>Transparent material culling (alpha &lt; 0.05)</li>
+        </ul>
+      </div>
+
+      <div class="feature-card">
+        <span class="feature-icon">📐</span>
+        <h3>Geometry</h3>
+        <p>Full geometry hierarchy with UV support:</p>
+        <ul class="feature-list">
+          <li><strong>Sphere</strong> — analytic ray intersection</li>
+          <li><strong>Triangle</strong> — Möller–Trumbore</li>
+          <li><strong>TexturedTriangle</strong> — barycentric UV interpolation</li>
+          <li><strong>Plane</strong> — infinite ground/wall planes</li>
+          <li>All compute hit normals and populate <code>ShadeInfo</code></li>
+        </ul>
+      </div>
+
+      <div class="feature-card">
+        <span class="feature-icon">🎬</span>
+        <h3>Cameras &amp; Tracers</h3>
+        <p>Pluggable camera and tracer architecture:</p>
+        <ul class="feature-list">
+          <li><strong>Perspective</strong> camera with configurable eye point</li>
+          <li><strong>Parallel</strong> camera (orthographic)</li>
+          <li><strong>Basic</strong> — primary rays, no shadows</li>
+          <li><strong>ShadowTracer</strong> — all lights, per-pixel shadow test</li>
+          <li><strong>KeyShadow</strong> — single key-light shadow (performance)</li>
+        </ul>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ── ACCELERATION ────────────────────────────────────────────── -->
+  <section id="acceleration">
+    <div class="sec-header reveal">
+      <span class="sec-number">03 /</span>
+      <h2 class="sec-title">Acceleration</h2>
+    </div>
+
+    <div class="reveal">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Scene</th>
+              <th>Primitives</th>
+              <th>Resolution</th>
+              <th>Samples/px</th>
+              <th>Without BVH</th>
+              <th>With BVH</th>
+              <th>Speedup</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Satoru Gojo — Low Res<br><span class="td-note">buildSatoru.cpp · 480×360</span></td>
+              <td>1 M+</td>
+              <td>480 × 360</td>
+              <td>36 (6×6)</td>
+              <td class="td-slow">12,600 s <span class="td-note">(3h 30m)</span></td>
+              <td class="td-fast">46 s</td>
+              <td>~274 ×</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="accel-note">
+        <strong>Result:</strong> The BVH reduces average ray-object intersection complexity
+        from <strong>O(n)</strong> brute force to <strong>O(log n)</strong> tree traversal.
+        At 1 M+ primitives this delivers a <strong>~274× speedup</strong> at 480×360 — the
+        brute-force render took 3 hours 30 minutes; with BVH it finishes in 46 seconds.
+      </div>
+
+      <!-- Full resolution render -->
+      <div style="margin-top:2rem;">
+        <div style="display:flex; align-items:center; gap:1rem; margin-bottom:.8rem;">
+          <span style="font-size:.65rem; letter-spacing:.2em; text-transform:uppercase; color:var(--accent);">Full Resolution</span>
+          <span style="font-size:.75rem; color:var(--muted);">1920 × 1080 — buildSatoru.cpp</span>
+        </div>
+        <div style="background:var(--code-bg); border:1px solid var(--border); width:100%; line-height:0;">
+          <img src="./HighresJitter6BVH.png" alt="Satoru full-resolution render — 1920×1080, Jittered 6×6, BVH" style="width:100%; height:auto; display:block;">
+        </div>
+      </div>
+
+      <!-- Low resolution render -->
+      <div style="margin-top:1.5rem;">
+        <div style="display:flex; align-items:center; gap:1rem; margin-bottom:.8rem;">
+          <span style="font-size:.65rem; letter-spacing:.2em; text-transform:uppercase; color:var(--accent2);">Low Resolution</span>
+          <span style="font-size:.75rem; color:var(--muted);">480 × 360 — buildSatoru.cpp</span>
+        </div>
+        <div style="display:inline-block; border:1px solid var(--border); background:var(--code-bg); line-height:0;">
+          <img src="LowresJitter6BVH.png" alt="Low-resolution render — 480×360, Jittered 6×6, BVH" width="480" style="display:block; max-width:100%; height:auto;">
+        </div>
+        <p style="font-size:.75rem; color:var(--muted); margin-top:.6rem;">
+          The low-res render is shown at native pixel size to illustrate the quality difference vs full resolution.
+        </p>
+
+        <!-- Comparison row: No BVH vs Jitter 3 vs Jitter 6 -->
+        <div style="margin-top:2rem;">
+          <div style="display:flex; align-items:center; gap:1rem; margin-bottom:.8rem;">
+            <span style="font-size:.65rem; letter-spacing:.2em; text-transform:uppercase; color:var(--accent);">Comparison</span>
+            <span style="font-size:.75rem; color:var(--muted);">480 × 360 — Acceleration &amp; Sampling</span>
+          </div>
+          <div class="render-pair" style="grid-template-columns: repeat(3, 1fr);">
+            <div class="render-pair-cell" style="padding:.5rem;">
+              <img src="./lowresnobvh.png" alt="480×360 render without BVH acceleration" style="width:100%; height:auto; display:block;">
+              <strong style="color:var(--accent); font-size:.75rem; margin-top:.5rem;">No BVH</strong>
+              <span>Brute-force traversal</span>
+            </div>
+            <div class="render-pair-cell" style="padding:.5rem;">
+              <img src="./LowresJitter3BVH.png" alt="480×360 render with 3×3 jittered sampling and BVH" style="width:100%; height:auto; display:block;">
+              <strong style="color:var(--accent2); font-size:.75rem; margin-top:.5rem;">Jitter 3×3 + BVH</strong>
+              <span>9 samples / pixel</span>
+            </div>
+            <div class="render-pair-cell" style="padding:.5rem;">
+              <img src="./LowresJitter6BVH.png" alt="480×360 render with 6×6 jittered sampling and BVH" style="width:100%; height:auto; display:block;">
+              <strong style="color:var(--accent2); font-size:.75rem; margin-top:.5rem;">Jitter 6×6 + BVH</strong>
+              <span>36 samples / pixel</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── TEAM ───────────────────────────────────────────────────── -->
+  <section id="team">
+    <div class="sec-header reveal">
+      <span class="sec-number">04 /</span>
+      <h2 class="sec-title">Contribution</h2>
+    </div>
+
+    <div class="team-grid reveal">
+      <div class="team-card">
+        <div class="team-name">Ayaan Ahmed</div>
+        <ul class="contrib-list">
+          <li>Implemented the BRDF system — Lambertian, GlossySpecular, and PerfectSpecular reflectance models adding the <code>BRDF</code> base</li>
+          <li>Built the Lights folder — PointLight and DirectionalLight classes with <code>in_shadow()</code> support</li>
+          <li>Contributed to scene building in <code>buildSatoru.cpp</code></li>
+        </ul>
+      </div>
+      <div class="team-card">
+        <div class="team-name">Maarij Imam</div>
+        <ul class="contrib-list">
+          <li>Implemented the Sampling system — Sampler base class and Jittered (n×n stratified) sampler used at n=6 for 36 samples/pixel</li>
+          <li>Built the Tracer folder — ShadowTracer and KeyShadow classes for shadow-ray dispatch, per-light shadow tests, and key-light shadowing for 1M+ scenes</li>
+          <li>Contributed to scene building in <code>buildSatoru.cpp</code></li>
+        </ul>
+      </div>
+      <div class="team-card">
+        <div class="team-name">Zain Hatim</div>
+        <ul class="contrib-list">
+          <li>Implemented the Acceleration structure — median-split BVH along the longest AABB axis, leaf nodes ≤ 4 objects, shared by primary and shadow rays</li>
+          <li>Ran the with/without-BVH timing benchmarks for the Acceleration section</li>
+          <li>Contributed to scene building in <code>buildSatoru.cpp</code></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── REFERENCES ─────────────────────────────────────────────── -->
+  <section id="references">
+    <div class="sec-header reveal">
+      <span class="sec-number">05 /</span>
+      <h2 class="sec-title">References</h2>
+    </div>
+
+    <div class="ref-list reveal">
+
+      <div class="ref-item">
+        Kevin Suffern. <em>Ray Tracing from the Ground Up</em>. A K Peters, 2007.
+        Primary textbook — BRDF framework, Chapter 14 materials, tracer architecture,
+        sampler design, and shadow ray formulation.
+      </div>
+
+      <div class="ref-item">
+        Tomas Möller &amp; Ben Trumbore. "Fast, Minimum Storage Ray/Triangle Intersection."
+        <em>Journal of Graphics Tools</em>, 2(1):21–28, 1997.
+        Used for <code>Triangle::hit()</code> implementation.
+      </div>
+
+      <div class="ref-item">
+        <a href="https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html" target="_blank">
+          Khronos Group — glTF 2.0 Specification.
+        </a>
+        Reference for accessor layout, buffer view parsing, skinning math,
+        PBR material fields, and GLB binary container format.
+      </div>
+
+      <div class="ref-item">
+        <a href="https://github.com/nothings/stb" target="_blank">
+          Sean Barrett — stb_image / stb_image_write (public domain).
+        </a>
+        Used for PNG texture loading (<code>stb_image.h</code>) and final image
+        output (<code>stb_image_write.h</code>).
+      </div>
+
+      <div class="ref-item">
+        Satoru Gojo 3D model — "Satoru Gojo Shinjuku Battle Version (JJK)"
+        sourced from Sketchfab under Creative Commons license.
+        See <code>satoru_glb/license.txt</code> for full attribution.
+      </div>
+
+      <div class="ref-item">
+        Ingo Wald et al. "On fast Construction of SAH-based Bounding Volume Hierarchies."
+        <em>IEEE/EG Symposium on Interactive Ray Tracing</em>, 2007.
+        Informed median-split BVH design choices in <code>acceleration/BVH.cpp</code>.
+      </div>
+
+      <div class="ref-item">
+        Claude (Anthropic) — AI assistant used for debugging and for help with
+        glTF accessor stride calculations during development.
+      </div>
+
+    </div>
+  </section>
+
+  <footer>
+    <span>CGHW5 — Extended Ray Tracer &nbsp;·&nbsp; Spring 2026</span>
+    <span>C++17 &nbsp;·&nbsp; BVH &nbsp;·&nbsp; BRDF &nbsp;·&nbsp; glTF</span>
+  </footer>
+
+</main>
+
+<script>
+  // Scroll reveal
+  const observer = new IntersectionObserver((entries) => {
+    entries.forEach(e => {
+      if (e.isIntersecting) {
+        e.target.classList.add('visible');
+        observer.unobserve(e.target);
+      }
+    });
+  }, { threshold: 0.08 });
+
+  document.querySelectorAll('.reveal').forEach(el => observer.observe(el));
+
+  // Stagger children of reveal containers
+  document.querySelectorAll('.features-grid.reveal, .team-grid.reveal').forEach(grid => {
+    grid.querySelectorAll('.feature-card, .team-card').forEach((card, i) => {
+      card.style.transitionDelay = `${i * 0.07}s`;
+    });
+  });
+</script>
+</body>
+</html>
